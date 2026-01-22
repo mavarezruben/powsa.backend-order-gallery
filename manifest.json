@@ -1,0 +1,169 @@
+{
+  "name": "backend-order-gallery",
+  "vendor": "powsa",
+  "version": "1.0.0",
+  "vtex-version": "0.0.0",
+  "title": "Powsa backend order gallery",
+  "builders": {
+    "node": "6.x",
+    "docs": "0.x"
+  },
+  "credentialType": "absolute",
+  "settingsSchema": {
+    "title": "Dashboard configuration",
+    "type": "object",
+    "properties": {
+      "appKey": {
+        "title": "API KEY",
+        "type": "string",
+        "default": ""
+      },
+      "appToken": {
+        "title": "API TOKEN",
+        "type": "string",
+        "default": ""
+      }
+    }
+  },
+  "policies": [
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "portal.vtexcommercestable.com.br",
+        "path": "*"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "{{account}}.vtexcommercestable.com.br",
+        "path": "*"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "api.vtexcommercestable.com.br",
+        "path": "*"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "api.vtex.com",
+        "path": "/*"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "janus-edge.vtex.com.br",
+        "path": "/robots.txt"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "vtexid.vtex.com.br",
+        "path": "/api/vtexid/pub/authenticated/user"
+      }
+    },
+    {
+      "name": "outbound-access",
+      "attrs": {
+        "host": "api.icommarketing.com",
+        "path": "/*"
+      }
+    },
+    {
+      "name": "ADMIN_DS"
+    },
+    {
+      "name": "colossus-fire-event"
+    },
+    {
+      "name": "colossus-write-logs"
+    },
+    {
+      "name": "read-workspace-apps"
+    },
+    {
+      "name": "read-write-user-routes"
+    },
+    {
+      "name": "vbase-read-write"
+    },
+    {
+      "name": "read-public-registry-assets"
+    },
+    {
+      "name": "read-private-registry-assets"
+    },
+    {
+      "name": "sphinx-is-admin"
+    },
+    {
+      "name": "LogisticsAdmin"
+    },
+    {
+      "name": "POWER_USER_DS"
+    },
+    {
+      "name": "OMSViewer"
+    },
+    {
+      "name": "modify_prices"
+    },
+    {
+      "name": "read_prices"
+    }
+  ],
+  "dependencies": {
+    "vtex.search-page-context": "0.x",
+    "vtex.store": "2.x",
+    "vtex.search-graphql": "0.x",
+    "vtex.product-context": "0.x",
+    "vtex.product-summary-context": "0.x",
+    "vtex.slider-layout": "0.x",
+    "vtex.product-summary": "2.x",
+    "vtex.order-items": "0.x",
+    "vtex.pixel-manager": "1.x",
+    "vtex.styleguide": "9.x",
+    "vtex.store-link": "0.x",
+    "vtex.store-graphql": "2.x",
+    "vtex.store-components": "3.x",
+    "vtex.product-list-context": "0.x",
+    "vtex.catalog-graphql": "1.x",
+    "vtex.css-handles": "1.x",
+    "vtex.my-orders-app": "2.x",
+    "vtex.store-icons": "0.x",
+    "vtex.order-manager": "0.x",
+    "vtex.disclosure-layout": "1.x",
+    "vtex.admin-pickup-points": "2.x",
+    "vtex.store-image": "0.x",
+    "vtex.store-video": "1.x",
+    "vtex.device-detector": "0.x",
+    "vtex.list-context": "0.x",
+    "vtex.store-media": "0.x",
+    "vtex.add-to-cart-button": "0.x",
+    "vtex.search-result": "3.x",
+    "vtex.product-details": "1.x",
+    "vtex.responsive-values": "0.x",
+    "vtex.native-types": "0.x",
+    "vtex.rich-text": "0.x",
+    "vtex.modal-layout": "0.x",
+    "vtex.logistics-carrier-graphql": "0.x",
+    "vtex.format-currency": "0.x",
+    "vtex.product-price": "1.x",
+    "vtex.file-manager-graphql": "0.x",
+    "vtex.store-form": "0.x",
+    "vtex.store-drawer": "0.x",
+    "vtex.product-list": "0.x",
+    "vtex.checkout-resources": "0.x",
+    "vtex.checkout-graphql": "0.x"
+  },
+  "scripts": {
+    "postreleasy": "vtex publish --verbose"
+  },
+  "$schema": "https://raw.githubusercontent.com/vtex/node-vtex-api/master/gen/manifest.schema"
+}

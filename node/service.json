@@ -1,0 +1,28 @@
+{
+  "memory": 246,
+  "ttl": 10,
+  "timeout": 300,
+  "minReplicas": 2,
+  "maxReplicas": 5,
+  "runtimeArgs": [
+    "--max_old_space_size=8000"
+  ],
+  "events": {},
+  "workers": 4,
+  "routes": {
+    "orderGallery": {
+      "path": "/_v/private/order-gallery",
+      "public": true,
+      "middlewares": [
+        "orderGallery"
+      ]
+    },
+    "deleteOrderGallery": {
+      "path": "/_v/private/delete-order-gallery",
+      "public": true,
+      "middlewares": [
+        "deleteOrderGallery"
+      ]
+    }
+  }
+}
