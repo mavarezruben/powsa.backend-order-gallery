@@ -17,11 +17,18 @@
         "orderGallery"
       ]
     },
-    "deleteOrderGallery": {
-      "path": "/_v/private/delete-order-gallery",
+    "orderGalleryStatus": {
+      "path": "/_v/private/order-gallery-status/:jobId",
       "public": true,
       "middlewares": [
-        "deleteOrderGallery"
+        "orderGalleryStatus"
+      ]
+    },
+    "orderGalleryJobs": {
+      "path": "/_v/private/order-gallery-jobs",
+      "public": true,
+      "middlewares": [
+        "orderGalleryJobs"
       ]
     }
   }

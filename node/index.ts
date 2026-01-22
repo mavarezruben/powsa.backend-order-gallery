@@ -4,12 +4,13 @@ import { LRUCache, method, Service } from '@vtex/api'
 import { Clients } from './clients'
 import { orderGallery } from './middlewares/orderGallery'
 import { getAppConfigs } from './middlewares/getAppSettings'
+import { getJobStatus } from './middlewares/jobStatus'
+import { listJobs } from './middlewares/listJobs'
+import { TIMEOUT_MS, CACHE_MAX_SIZE } from './utils/constants'
 
-const TIMEOUT_MS = 800
+const memoryCache = new LRUCache<string, any>({ max: CACHE_MAX_SIZE })
 
-const memoryCache = new LRUCache<string, any>({ max: 5000 })
-
-metrics.trackCache('status', memoryCache)
+metrics.trackCache('catalog', memoryCache)
 
 const clients: ClientsConfig<Clients> = {
   implementation: Clients,
@@ -18,8 +19,10 @@ const clients: ClientsConfig<Clients> = {
       retries: 2,
       timeout: TIMEOUT_MS,
     },
-    status: {
+    catalog: {
       memoryCache,
+      timeout: TIMEOUT_MS,
+      retries: 2,
     },
   },
 }
@@ -42,6 +45,12 @@ export default new Service({
   routes: {
     orderGallery: method({
       POST: [getAppConfigs, orderGallery],
+    }),
+    orderGalleryStatus: method({
+      GET: [getJobStatus],
+    }),
+    orderGalleryJobs: method({
+      GET: [listJobs],
     }),
   },
 })

@@ -35,7 +35,7 @@ export default class Catalog extends ExternalClient {
     }
   }
 
-  // Base para el POST/PUT de actualización (ajustamos método/endpoint cuando confirmes la API exacta)
+  // Actualiza el producto completo (método legacy - menos eficiente)
   public async updateProductBaseInfo(
     productId: string | number,
     body: any,
