@@ -1,6 +1,7 @@
 import type { InstanceOptions, IOContext } from '@vtex/api'
 import { VBase } from '@vtex/api'
 import type { JobStatus } from '../utils/jobManager'
+import { calculateProgress } from '../utils/helpers'
 
 export default class VBaseClient extends VBase {
   constructor(context: IOContext, options?: InstanceOptions) {
@@ -49,13 +50,97 @@ export default class VBaseClient extends VBase {
   }
 
   /**
+   * Elimina un jobId del índice
+   */
+  private async removeFromIndex(jobId: string): Promise<void> {
+    try {
+      const index = await this.getJobsIndex()
+      const filteredIndex = index.filter((id) => id !== jobId)
+      if (filteredIndex.length !== index.length) {
+        await this.saveJSON(this.BUCKET, this.INDEX_FILE, filteredIndex)
+        console.log(`[VBase] Removed from index`, {
+          jobId,
+          remainingJobs: filteredIndex.length,
+        })
+      }
+    } catch (error) {
+      console.warn(`[VBase] Failed to remove from index`, {
+        jobId,
+        error: (error as any)?.message,
+      })
+    }
+  }
+
+  /**
+   * Elimina todos los jobs de una categoría específica
+   * Solo elimina jobs completados o fallidos, no los que están en proceso
+   */
+  public async deleteJobsByCategory(category: string, excludeJobId?: string): Promise<number> {
+    const timestamp = new Date().toISOString()
+    console.log(`[VBase] DELETE jobs by category`, {
+      timestamp,
+      category,
+      excludeJobId,
+      bucket: this.BUCKET,
+    })
+
+    try {
+      // Obtener todos los jobs de la categoría (solo completados o fallidos)
+      const jobs = await this.listJobs(category, 'completed')
+      let deletedCount = 0
+
+      // Eliminar cada job (excluyendo el jobId actual si se especifica)
+      for (const job of jobs) {
+        // No eliminar el job actual si se especifica
+        if (excludeJobId && job.jobId === excludeJobId) {
+          console.log(`[VBase] Skipping current job ${job.jobId}`)
+          continue
+        }
+
+        // Solo eliminar jobs completados o fallidos, no los que están procesando
+        if (job.status === 'completed' || job.status === 'failed') {
+          try {
+            await this.deleteJob(job.jobId)
+            deletedCount++
+            console.log(`[VBase] Deleted job for category ${category}`, {
+              jobId: job.jobId,
+              status: job.status,
+              deletedCount,
+            })
+          } catch (error) {
+            console.warn(`[VBase] Failed to delete job ${job.jobId}`, {
+              error: (error as any)?.message,
+            })
+          }
+        } else {
+          console.log(`[VBase] Skipping job ${job.jobId} with status ${job.status}`)
+        }
+      }
+
+      console.log(`[VBase] DELETE jobs by category completed`, {
+        timestamp: new Date().toISOString(),
+        category,
+        deletedCount,
+        totalFound: jobs.length,
+      })
+
+      return deletedCount
+    } catch (error) {
+      console.error(`[VBase] DELETE jobs by category error`, {
+        timestamp: new Date().toISOString(),
+        category,
+        error: (error as any)?.message,
+      })
+      throw error
+    }
+  }
+
+  /**
    * Guarda el estado de un job
    */
   public async saveJob(jobId: string, jobData: any): Promise<void> {
     const timestamp = new Date().toISOString()
-    const progress = jobData.totalItems > 0
-      ? Math.round((jobData.processedItems / jobData.totalItems) * 100)
-      : 0
+    const progress = calculateProgress(jobData.processedItems, jobData.totalItems)
 
     console.log(`[VBase] SAVE job`, {
       timestamp,
@@ -98,9 +183,7 @@ export default class VBaseClient extends VBase {
       const readTimestamp = new Date().toISOString()
 
       if (job) {
-        const progress = job.totalItems > 0
-          ? Math.round((job.processedItems / job.totalItems) * 100)
-          : 0
+        const progress = calculateProgress(job.processedItems, job.totalItems)
 
         console.log(`[VBase] GET job success`, {
           timestamp: readTimestamp,
@@ -144,6 +227,7 @@ export default class VBaseClient extends VBase {
 
     try {
       await this.deleteFile(this.BUCKET, jobId)
+      await this.removeFromIndex(jobId)
       console.log(`[VBase] DELETE job success`, {
         timestamp: new Date().toISOString(),
         jobId,

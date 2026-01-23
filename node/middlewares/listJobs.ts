@@ -2,7 +2,8 @@
  * Middleware para listar jobs con filtros opcionales
  */
 
-import type { JobStatus, BatchStatus } from '../utils/jobManager'
+import type { JobStatus } from '../utils/jobManager'
+import { formatJobInfo } from '../utils/jobFormatters'
 
 export async function listJobs(ctx: Context) {
   try {
@@ -27,53 +28,7 @@ export async function listJobs(ctx: Context) {
     }
 
     // Formatear respuesta
-    const formattedJobs = jobs.map((job: JobStatus) => {
-      const progress = job.totalItems > 0
-        ? Math.round((job.processedItems / job.totalItems) * 100)
-        : 0
-
-      const elapsed = Date.now() - job.startTime
-      const estimatedTotal =
-        job.status === 'completed'
-          ? (job.endTime || Date.now()) - job.startTime
-          : elapsed > 0 && job.processedItems > 0
-            ? (elapsed / job.processedItems) * job.totalItems
-            : 0
-      const estimatedRemaining = estimatedTotal - elapsed
-
-      return {
-        jobId: job.jobId,
-        status: job.status,
-        progress,
-        totalItems: job.totalItems,
-        processedItems: job.processedItems,
-        currentBatch: job.currentBatch,
-        totalBatches: job.totalBatches,
-        startTime: job.startTime,
-        startTimeFormatted: new Date(job.startTime).toISOString(),
-        endTime: job.endTime,
-        endTimeFormatted: job.endTime ? new Date(job.endTime).toISOString() : null,
-        elapsedMs: elapsed,
-        estimatedRemainingMs: estimatedRemaining > 0 ? estimatedRemaining : 0,
-        metadata: job.metadata,
-        batches: job.batches?.map((batch: BatchStatus) => ({
-          batchNumber: batch.batchNumber,
-          status: batch.status,
-          itemsCount: batch.itemsCount,
-          processedItems: batch.processedItems,
-          startTime: batch.startTime,
-          startTimeFormatted: new Date(batch.startTime).toISOString(),
-          endTime: batch.endTime,
-          endTimeFormatted: batch.endTime ? new Date(batch.endTime).toISOString() : null,
-          durationMs: batch.durationMs,
-          durationMinutes: batch.durationMs
-            ? Math.round(batch.durationMs / (60 * 1000) * 10) / 10
-            : null,
-          error: batch.error,
-        })) || [],
-        error: job.error,
-      }
-    })
+    const formattedJobs = jobs.map((job: JobStatus) => formatJobInfo(job))
 
     ctx.body = {
       jobs: formattedJobs,

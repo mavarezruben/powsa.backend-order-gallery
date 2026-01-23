@@ -2,6 +2,8 @@
  * Middleware para consultar el estado de un job
  */
 
+import { formatJobInfo } from '../utils/jobFormatters'
+
 export async function getJobStatus(ctx: Context) {
   try {
     const { jobId } = ctx.vtex.route.params
@@ -25,61 +27,7 @@ export async function getJobStatus(ctx: Context) {
       return
     }
 
-    // Calcular progreso
-    const progress = job.totalItems > 0 
-      ? Math.round((job.processedItems / job.totalItems) * 100) 
-      : 0
-
-    // Calcular tiempo estimado restante
-    const elapsed = Date.now() - job.startTime
-    const estimatedTotal = job.status === 'completed' 
-      ? (job.endTime || Date.now()) - job.startTime
-      : elapsed > 0 && job.processedItems > 0
-        ? (elapsed / job.processedItems) * job.totalItems 
-        : 0
-    const estimatedRemaining = estimatedTotal - elapsed
-
-    // Formatear información de batches para el admin
-    const batchesInfo = job.batches?.map((batch) => ({
-      batchNumber: batch.batchNumber,
-      status: batch.status,
-      itemsCount: batch.itemsCount,
-      processedItems: batch.processedItems,
-      startTime: batch.startTime,
-      startTimeFormatted: new Date(batch.startTime).toISOString(),
-      endTime: batch.endTime,
-      endTimeFormatted: batch.endTime ? new Date(batch.endTime).toISOString() : null,
-      durationMs: batch.durationMs,
-      durationMinutes: batch.durationMs 
-        ? Math.round(batch.durationMs / (60 * 1000) * 10) / 10 
-        : null,
-      error: batch.error,
-    })) || []
-
-    ctx.body = {
-      jobId: job.jobId,
-      status: job.status,
-      progress,
-      totalItems: job.totalItems,
-      processedItems: job.processedItems,
-      currentBatch: job.currentBatch,
-      totalBatches: job.totalBatches,
-      startTime: job.startTime,
-      startTimeFormatted: new Date(job.startTime).toISOString(),
-      endTime: job.endTime,
-      endTimeFormatted: job.endTime ? new Date(job.endTime).toISOString() : null,
-      elapsedMs: Date.now() - job.startTime,
-      elapsedMinutes: Math.round((Date.now() - job.startTime) / (60 * 1000) * 10) / 10,
-      estimatedRemainingMs: estimatedRemaining > 0 ? estimatedRemaining : 0,
-      estimatedRemainingMinutes: estimatedRemaining > 0 
-        ? Math.round(estimatedRemaining / (60 * 1000) * 10) / 10 
-        : 0,
-      metadata: job.metadata,
-      batches: batchesInfo, // Información detallada de cada lote
-      items: job.status === 'completed' ? job.items : undefined,
-      error: job.error,
-    }
-
+    ctx.body = formatJobInfo(job)
     ctx.status = 200
   } catch (error) {
     const err = error as any

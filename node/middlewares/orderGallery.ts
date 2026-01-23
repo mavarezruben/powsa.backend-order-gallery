@@ -14,6 +14,7 @@ import {
   extractScoring,
   processInBatches,
   shouldLog,
+  formatMinutes,
 } from '../utils/helpers'
 import { createJob, processJobInBackground } from '../utils/jobManager'
 
@@ -83,6 +84,15 @@ const getRequestId = (ctx: ContextWithVTEX): string | undefined => {
 
 const getLogPrefix = (requestId?: string): string => {
   return `[backend-order-gallery${requestId ? `:${requestId}` : ''}]`
+}
+
+/**
+ * Resuelve el mode basado en si hay productos válidos
+ * Puede recibir itemsBase ya procesados o items sin procesar
+ */
+const resolveMode = (itemsBase: ItemResultBase[]): Mode => {
+  const hasAtLeastOneValidProduct = itemsBase.some((i) => !i?.error && i?.productId)
+  return hasAtLeastOneValidProduct ? 'update' : 'get'
 }
 
 // ==================== VALIDATION ====================
@@ -344,12 +354,25 @@ export async function orderGallery(ctx: Context) {
         `${prefix} Large batch detected: ${validatedItems.length} items. Creating async job`
       )
 
-      // Crear job
+      // Crear job primero
       const job = createJob(validatedItems.length, {
         category: input?.category,
         dataEntityId: input?.dataEntityId,
         mode: mode,
       })
+
+      // Si hay categoría, eliminar jobs anteriores de la misma categoría (excluyendo el nuevo job)
+      if (input?.category) {
+        try {
+          const deletedCount = await ctx.clients.vbase.deleteJobsByCategory(input.category, job.jobId)
+          if (deletedCount > 0) {
+            console.log(`${prefix} Deleted ${deletedCount} previous job(s) for category ${input.category}`)
+          }
+        } catch (error) {
+          console.warn(`${prefix} Failed to delete previous jobs for category ${input.category}:`, error)
+          // Continuar con la creación del nuevo job aunque falle la eliminación
+        }
+      }
 
       console.log(`${prefix} Job created`, {
         jobId: job.jobId,
@@ -365,6 +388,14 @@ export async function orderGallery(ctx: Context) {
       console.log(`${prefix} Initial job saved to VBase`)
 
       // Procesar en background (no await - retornar inmediatamente)
+      console.log(`${prefix} Starting background job processing`, {
+        jobId: job.jobId,
+        totalItems: validatedItems.length,
+        totalBatches: job.totalBatches,
+        batchSize: LARGE_BATCH_SIZE,
+      })
+      
+      // Usar .then() y .catch() explícitamente para asegurar que se ejecute
       processJobInBackground(
         ctx,
         job,
@@ -392,18 +423,27 @@ export async function orderGallery(ctx: Context) {
               prefix,
               debug
             )
-            const hasAtLeastOneValidProduct = firstBatchBase.some(
-              (i) => !i?.error && i?.productId
-            )
-            currentMode = hasAtLeastOneValidProduct ? 'update' : 'get'
+            currentMode = resolveMode(firstBatchBase)
             console.log(`${prefix} mode resolved`, { mode: currentMode })
           }
 
           return processOrderGalleryItems(ctx, batch, appKey, appToken, currentMode, prefix, debug)
         }
-      ).catch((error) => {
-        console.error(`${prefix} Background job failed:`, error)
-      })
+      )
+        .then(() => {
+          console.log(`${prefix} Background job processing completed successfully`, {
+            jobId: job.jobId,
+          })
+        })
+        .catch((error) => {
+          console.error(`${prefix} Background job failed:`, {
+            jobId: job.jobId,
+            error: (error as any)?.message,
+            stack: (error as any)?.stack,
+          })
+        })
+      
+      console.log(`${prefix} Background job processing started (continuing in background)`)
 
       // Retornar inmediatamente con jobId
       ctx.body = {
@@ -411,7 +451,9 @@ export async function orderGallery(ctx: Context) {
         status: 'pending',
         message: 'Job creado. Usa GET /_v/private/order-gallery-status/:jobId para consultar el estado',
         totalItems: validatedItems.length,
-        estimatedDuration: Math.ceil(validatedItems.length / LARGE_BATCH_SIZE) * (DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000)),
+        estimatedDuration: formatMinutes(
+          Math.ceil(validatedItems.length / LARGE_BATCH_SIZE) * DELAY_BETWEEN_LARGE_BATCHES_MS
+        ),
         checkStatusUrl: `/_v/private/order-gallery-status/${job.jobId}`,
       }
       ctx.status = 202 // Accepted
@@ -423,8 +465,7 @@ export async function orderGallery(ctx: Context) {
 
     // Resolver mode si no fue especificado
     if (!requestedMode) {
-      const hasAtLeastOneValidProduct = itemsBase.some((i) => !i?.error && i?.productId)
-      mode = hasAtLeastOneValidProduct ? 'update' : 'get'
+      mode = resolveMode(itemsBase)
       console.log(`${prefix} mode resolved`, { mode })
     }
 

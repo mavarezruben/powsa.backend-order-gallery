@@ -6,7 +6,7 @@ import {
   LARGE_BATCH_SIZE,
   DELAY_BETWEEN_LARGE_BATCHES_MS,
 } from './constants'
-import { processInLargeBatchesWithDelay } from './helpers'
+import { processInLargeBatchesWithDelay, calculateProgress, formatMinutes } from './helpers'
 
 // Tipos para el sistema de jobs
 export interface BatchStatus {
@@ -97,17 +97,27 @@ export async function processJobInBackground(
   const prefix = `[job:${job.jobId}]`
   const debug = false
 
+  console.log(`${prefix} ========== PROCESS JOB IN BACKGROUND STARTED ==========`, {
+    jobId: job.jobId,
+    totalItems: items.length,
+    totalBatches: job.totalBatches,
+    batchSize: LARGE_BATCH_SIZE,
+    delayBetweenBatches: `${DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000)} minutes`,
+    timestamp: new Date().toISOString(),
+  })
+
   try {
     // Actualizar estado a processing
     const startTime = Date.now()
     job.status = 'processing'
-    console.log(`${prefix} Starting job processing`, {
+    console.log(`${prefix} Updating job status to 'processing'`, {
       totalItems: job.totalItems,
       totalBatches: job.totalBatches,
       batchSize: LARGE_BATCH_SIZE,
       delayBetweenBatches: `${DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000)} minutes`,
     })
     await ctx.clients.vbase.saveJob(job.jobId, job)
+    console.log(`${prefix} Job status updated to 'processing' in VBase`)
 
     // Inicializar array de batches para tracking detallado
     if (!job.batches) {
@@ -119,98 +129,138 @@ export async function processJobInBackground(
       items,
       async (batch, batchIndex, totalBatches) => {
         const batchStartTime = Date.now()
-        
-        // Crear o actualizar estatus del lote
-        let batchStatus: BatchStatus = job.batches?.[batchIndex - 1] || {
-          batchNumber: batchIndex,
-          startTime: batchStartTime,
-          itemsCount: batch.length,
-          processedItems: 0,
-          status: 'processing',
-        }
-
-        batchStatus.startTime = batchStartTime
-        batchStatus.status = 'processing'
-        batchStatus.itemsCount = batch.length
-
-        // Actualizar job
-        job.currentBatch = batchIndex
-        job.processedItems = Math.min(
-          batchIndex * LARGE_BATCH_SIZE,
-          job.totalItems
-        )
-        batchStatus.processedItems = job.processedItems
-
-        // Actualizar array de batches
-        if (!job.batches) {
-          job.batches = []
-        }
-        job.batches[batchIndex - 1] = batchStatus
-
-        const progress = Math.round((job.processedItems / job.totalItems) * 100)
-        const elapsed = Date.now() - startTime
-
-        console.log(
-          `${prefix} Processing batch ${batchIndex}/${totalBatches} (${batch.length} items)`,
-          {
-            progress: `${progress}%`,
-            processedItems: job.processedItems,
-            totalItems: job.totalItems,
-            elapsedMs: elapsed,
-            elapsedMinutes: Math.round(elapsed / (60 * 1000) * 10) / 10,
-            batchStartTime: new Date(batchStartTime).toISOString(),
-          }
-        )
-
-        // Guardar progreso en VBase
-        await ctx.clients.vbase.saveJob(job.jobId, job)
-
-        // Procesar el batch
-        let batchError: string | undefined
         let batchResults: any[] = []
         
         try {
-          batchResults = await processItemBatch(ctx, batch, appKey, appToken, mode, prefix, debug)
-          batchStatus.status = 'completed'
-          batchStatus.processedItems = batchResults.length
-        } catch (error) {
-          const err = error as any
-          batchStatus.status = 'failed'
-          batchError = err?.message || 'Unknown error'
-          batchStatus.error = batchError
-          console.error(`${prefix} Batch ${batchIndex} failed:`, batchError)
-        }
+          // Asegurar que batches esté inicializado
+          if (!job.batches) {
+            job.batches = []
+          }
+          
+          // Crear o actualizar estatus del lote
+          const batchStatus: BatchStatus = job.batches[batchIndex - 1] || {
+            batchNumber: batchIndex,
+            startTime: batchStartTime,
+            itemsCount: batch.length,
+            processedItems: 0,
+            status: 'processing',
+          }
 
-        const batchEndTime = Date.now()
-        batchStatus.endTime = batchEndTime
-        batchStatus.durationMs = batchEndTime - batchStartTime
+          batchStatus.startTime = batchStartTime
+          batchStatus.status = 'processing'
+          batchStatus.itemsCount = batch.length
 
-        // Actualizar batch en job
-        job.batches[batchIndex - 1] = batchStatus
+          // Actualizar job
+          job.currentBatch = batchIndex
+          job.processedItems = Math.min(
+            batchIndex * LARGE_BATCH_SIZE,
+            job.totalItems
+          )
+          batchStatus.processedItems = job.processedItems
 
-        const batchProcessTime = Date.now() - batchStartTime
-        console.log(`${prefix} Batch ${batchIndex} ${batchStatus.status}`, {
-          batchProcessTimeMs: batchProcessTime,
-          batchDurationMinutes: Math.round(batchProcessTime / (60 * 1000) * 10) / 10,
-          batchStartTime: new Date(batchStartTime).toISOString(),
-          batchEndTime: new Date(batchEndTime).toISOString(),
-          nextBatchDelay: batchIndex < totalBatches ? `${DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000)} minutes` : 'N/A',
-        })
+          // Actualizar array de batches
+          job.batches[batchIndex - 1] = batchStatus
 
-        // Guardar estado del batch en VBase
-        await ctx.clients.vbase.saveJob(job.jobId, job)
+          const progress = calculateProgress(job.processedItems, job.totalItems)
+          const elapsed = Date.now() - startTime
 
-        // Si no es el último batch, mostrar cuando empezará el siguiente
-        if (batchIndex < totalBatches) {
-          const nextBatchStart = Date.now() + DELAY_BETWEEN_LARGE_BATCHES_MS
-          console.log(`${prefix} Waiting before next batch`, {
-            delayMs: DELAY_BETWEEN_LARGE_BATCHES_MS,
-            delayMinutes: DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000),
-            nextBatchStart: new Date(nextBatchStart).toISOString(),
-            nextBatchNumber: batchIndex + 1,
+          console.log(
+            `${prefix} Processing batch ${batchIndex}/${totalBatches} (${batch.length} items)`,
+            {
+              progress: `${progress}%`,
+              processedItems: job.processedItems,
+              totalItems: job.totalItems,
+              elapsedMs: elapsed,
+              elapsedMinutes: formatMinutes(elapsed),
+              batchStartTime: new Date(batchStartTime).toISOString(),
+            }
+          )
+
+          // Guardar progreso en VBase
+          await ctx.clients.vbase.saveJob(job.jobId, job)
+
+          // Procesar el batch
+          try {
+            batchResults = await processItemBatch(ctx, batch, appKey, appToken, mode, prefix, debug)
+            batchStatus.status = 'completed'
+            batchStatus.processedItems = batchResults.length
+          } catch (error) {
+            const err = error as any
+            batchStatus.status = 'failed'
+            const batchError = err?.message || 'Unknown error'
+            batchStatus.error = batchError
+            console.error(`${prefix} Batch ${batchIndex} failed:`, batchError)
+          }
+
+          const batchEndTime = Date.now()
+          batchStatus.endTime = batchEndTime
+          batchStatus.durationMs = batchEndTime - batchStartTime
+
+          // Actualizar batch en job (asegurar que batches esté inicializado)
+          if (!job.batches) {
+            job.batches = []
+          }
+          job.batches[batchIndex - 1] = batchStatus
+
+          const batchProcessTime = Date.now() - batchStartTime
+          console.log(`${prefix} Batch ${batchIndex} ${batchStatus.status}`, {
+            batchProcessTimeMs: batchProcessTime,
+            batchDurationMinutes: formatMinutes(batchProcessTime),
+            batchStartTime: new Date(batchStartTime).toISOString(),
+            batchEndTime: new Date(batchEndTime).toISOString(),
+            nextBatchDelay: batchIndex < totalBatches ? `${DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000)} minutes` : 'N/A',
           })
+
+          // Guardar estado del batch en VBase
+          await ctx.clients.vbase.saveJob(job.jobId, job)
+
+          // Si no es el último batch, mostrar cuando empezará el siguiente
+          if (batchIndex < totalBatches) {
+            const nextBatchStart = Date.now() + DELAY_BETWEEN_LARGE_BATCHES_MS
+            console.log(`${prefix} Waiting before next batch`, {
+              delayMs: DELAY_BETWEEN_LARGE_BATCHES_MS,
+              delayMinutes: DELAY_BETWEEN_LARGE_BATCHES_MS / (60 * 1000),
+              nextBatchStart: new Date(nextBatchStart).toISOString(),
+              nextBatchNumber: batchIndex + 1,
+            })
+          }
+        } catch (error) {
+          // Capturar cualquier error que pueda ocurrir fuera del try-catch interno
+          const err = error as any
+          console.error(`${prefix} Critical error in batch ${batchIndex} processing:`, {
+            error: err?.message || 'Unknown error',
+            stack: err?.stack,
+            batchIndex,
+            totalBatches,
+          })
+          
+          // Asegurar que el batch se marque como failed
+          if (!job.batches) {
+            job.batches = []
+          }
+          const batchStatus: BatchStatus = job.batches[batchIndex - 1] || {
+            batchNumber: batchIndex,
+            startTime: batchStartTime,
+            itemsCount: batch.length,
+            processedItems: 0,
+            status: 'failed',
+            error: err?.message || 'Critical error',
+          }
+          batchStatus.status = 'failed'
+          batchStatus.error = err?.message || 'Critical error'
+          batchStatus.endTime = Date.now()
+          batchStatus.durationMs = batchStatus.endTime - batchStartTime
+          job.batches[batchIndex - 1] = batchStatus
+          
+          // Intentar guardar el estado de error
+          try {
+            await ctx.clients.vbase.saveJob(job.jobId, job)
+          } catch (saveError) {
+            console.error(`${prefix} Failed to save error state for batch ${batchIndex}:`, saveError)
+          }
         }
 
+        // Siempre retornar batchResults, incluso si está vacío por error
         return batchResults
       },
       LARGE_BATCH_SIZE,
@@ -230,7 +280,7 @@ export async function processJobInBackground(
 
     console.log(`${prefix} Job processing completed`, {
       totalTimeMs: totalTime,
-      totalTimeMinutes: Math.round(totalTime / (60 * 1000) * 10) / 10,
+      totalTimeMinutes: formatMinutes(totalTime),
       totalItems: job.totalItems,
       totalBatches: job.totalBatches,
     })

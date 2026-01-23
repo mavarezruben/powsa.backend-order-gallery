@@ -236,3 +236,42 @@ export async function processInLargeBatchesWithDelay<T, R>(
   
   return results
 }
+
+/**
+ * Calcula el progreso de un job (0-100)
+ */
+export const calculateProgress = (processedItems: number, totalItems: number): number => {
+  return totalItems > 0 ? Math.round((processedItems / totalItems) * 100) : 0
+}
+
+/**
+ * Calcula el tiempo estimado restante para un job
+ */
+export const calculateEstimatedRemaining = (
+  status: string,
+  startTime: number,
+  _endTime: number | undefined, // Prefijo _ indica que no se usa pero se mantiene para compatibilidad
+  processedItems: number,
+  totalItems: number
+): number => {
+  const elapsed = Date.now() - startTime
+  
+  if (status === 'completed') {
+    return 0
+  }
+  
+  if (elapsed > 0 && processedItems > 0) {
+    const estimatedTotal = (elapsed / processedItems) * totalItems
+    const estimatedRemaining = estimatedTotal - elapsed
+    return estimatedRemaining > 0 ? estimatedRemaining : 0
+  }
+  
+  return 0
+}
+
+/**
+ * Formatea un timestamp a minutos redondeados
+ */
+export const formatMinutes = (ms: number): number => {
+  return Math.round(ms / (60 * 1000) * 10) / 10
+}
